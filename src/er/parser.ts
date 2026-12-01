@@ -128,7 +128,7 @@ function parseAttribute(line: string): ErAttribute | null {
  * Parse a relationship line.
  *
  * Cardinality symbols on each side of the line style:
- *   Left side (entity1):  ||  |o  o|  }|  |{  o{  {o
+ *   Left side (entity1):  ||  |o  o|  }|  |{  }o  o{  {o
  *   Line:                 --  (identifying) or  ..  (non-identifying)
  *   Right side (entity2): ||  o|  |o  |{  }|  {o  o{
  *
@@ -174,8 +174,8 @@ function parseCardinality(str: string): Cardinality | null {
   if (sorted === 'o|') return 'zero-one'
   // One or more: }| or |{ → sorted "|}" or "{|"
   if (sorted === '|}' || sorted === '{|') return 'many'
-  // Zero or more: o{ or {o → sorted "{o" or "o{"
-  if (sorted === '{o' || sorted === 'o{') return 'zero-many'
+  // Zero or more: }o, o}, o{, or {o → sorted "o}" or "o{"
+  if (sorted === 'o}' || sorted === 'o{') return 'zero-many'
 
   return null
 }
