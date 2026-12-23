@@ -708,9 +708,16 @@ function extractEdgesRecursively(
   offsetY: number,
   margins?: MarginInfo
 ): void {
+  // Precompute absolute offsets for every container node (including nested subgraphs).
+  // Under ELK's INCLUDE_CHILDREN hierarchy handling, cross-hierarchy edges placed on
+  // `root.edges` report section coordinates relative to `elkEdge.container` (the lowest
+  // common ancestor of source and target), not necessarily relative to `root`.
+  const containerOffsets = new Map<string, Point>()
+  collectContainerOffsets(elkNode, containerOffsets, offsetX, offsetY)
+
   // First pass: collect all edge segments
   const segments = new Map<number, { external?: EdgeSegment; incoming?: EdgeSegment; outgoing?: EdgeSegment }>()
-  collectEdgeSegments(elkNode, segments, 0, 0)
+  collectEdgeSegments(elkNode, segments, offsetX, offsetY, containerOffsets)
 
   // Track margin-routed edge count for spacing offsets
   let marginEdgeIndex = 0
@@ -857,13 +864,32 @@ function orthogonalizeEdgePoints(
 }
 
 /**
+ * Recursively record each ELK container's absolute top-left offset so cross-hierarchy
+ * edges can resolve their coordinates relative to `elkEdge.container`.
+ */
+function collectContainerOffsets(
+  elkNode: ElkNode,
+  offsets: Map<string, Point>,
+  offsetX: number,
+  offsetY: number
+): void {
+  offsets.set(elkNode.id, { x: offsetX, y: offsetY })
+  if (elkNode.children) {
+    for (const child of elkNode.children) {
+      collectContainerOffsets(child, offsets, offsetX + (child.x ?? 0), offsetY + (child.y ?? 0))
+    }
+  }
+}
+
+/**
  * Recursively collect edge segments from ELK result.
  */
 function collectEdgeSegments(
   elkNode: ElkNode,
   segments: Map<number, { external?: EdgeSegment; incoming?: EdgeSegment; outgoing?: EdgeSegment }>,
   offsetX: number,
-  offsetY: number
+  offsetY: number,
+  containerOffsets: Map<string, Point>
 ): void {
   if (elkNode.edges) {
     for (const elkEdge of elkNode.edges) {
@@ -872,22 +898,29 @@ function collectEdgeSegments(
       const edgeIndex = parseInt(elkEdge.id.substring(1), 10)
       if (isNaN(edgeIndex)) continue
 
+      // Resolve coordinates against the edge's ELK container when present.
+      const containerId = (elkEdge as ElkExtendedEdge & { container?: string }).container
+      const edgeOffset = (containerId ? containerOffsets.get(containerId) : undefined) ?? {
+        x: offsetX,
+        y: offsetY,
+      }
+
       // Extract points
       const points: Point[] = []
       if (elkEdge.sections && elkEdge.sections.length > 0) {
         const section = elkEdge.sections[0]!
         points.push({
-          x: section.startPoint.x + offsetX,
-          y: section.startPoint.y + offsetY,
+          x: section.startPoint.x + edgeOffset.x,
+          y: section.startPoint.y + edgeOffset.y,
         })
         if (section.bendPoints) {
           for (const bp of section.bendPoints) {
-            points.push({ x: bp.x + offsetX, y: bp.y + offsetY })
+            points.push({ x: bp.x + edgeOffset.x, y: bp.y + edgeOffset.y })
           }
         }
         points.push({
-          x: section.endPoint.x + offsetX,
-          y: section.endPoint.y + offsetY,
+          x: section.endPoint.x + edgeOffset.x,
+          y: section.endPoint.y + edgeOffset.y,
         })
       }
 
@@ -897,8 +930,8 @@ function collectEdgeSegments(
         const label = elkEdge.labels[0]!
         if (label.x != null && label.y != null) {
           labelPosition = {
-            x: label.x + (label.width ?? 0) / 2 + offsetX,
-            y: label.y + (label.height ?? 0) / 2 + offsetY,
+            x: label.x + (label.width ?? 0) / 2 + edgeOffset.x,
+            y: label.y + (label.height ?? 0) / 2 + edgeOffset.y,
           }
         }
       }
@@ -933,7 +966,7 @@ function collectEdgeSegments(
   // Recurse into children with accumulated offset
   if (elkNode.children) {
     for (const child of elkNode.children) {
-      collectEdgeSegments(child, segments, offsetX + (child.x ?? 0), offsetY + (child.y ?? 0))
+      collectEdgeSegments(child, segments, offsetX + (child.x ?? 0), offsetY + (child.y ?? 0), containerOffsets)
     }
   }
 }

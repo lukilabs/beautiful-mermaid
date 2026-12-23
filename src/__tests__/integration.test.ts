@@ -465,6 +465,33 @@ describe('renderMermaidSVG – edge cases', () => {
     expect(svg).toContain('>Outside</text>')
   })
 
+  it('offsets cross-hierarchy edges inside nested subgraphs relative to their ELK container', () => {
+    const svg = renderMermaidSVG(`flowchart LR
+      CDN[CDN] --> GLB[Load Balancer]
+      subgraph AZ1 [Primary AZ]
+        Ingress[Ingress]
+        subgraph K8s [Cluster]
+          Svc[Order Service]
+        end
+        DB[(MySQL)]
+      end
+      GLB --> Ingress
+      Ingress --> Svc
+      Svc --> DB`)
+
+    const azMatch = svg.match(/<g class="subgraph" data-id="AZ1"[^>]*>\s*<rect x="([0-9.]+)"/)
+    expect(azMatch).toBeTruthy()
+    const azX = Number(azMatch![1])
+
+    const edgeMatch = svg.match(/class="edge" data-from="Svc" data-to="DB"[^>]*points="([0-9.]+),/)
+    expect(edgeMatch).toBeTruthy()
+    const edgeStartX = Number(edgeMatch![1])
+
+    // The edge between Svc (inside K8s) and DB (inside AZ1) must stay inside AZ1,
+    // rather than drifting near x=0 due to missing container offset.
+    expect(edgeStartX).toBeGreaterThan(azX)
+  })
+
   it('renders 3-level nested composite states', () => {
     const svg = renderMermaidSVG(`stateDiagram-v2
       [*] --> Active
