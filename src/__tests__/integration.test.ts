@@ -8,13 +8,19 @@
  * and Batch 3 (state diagrams).
  */
 import { describe, it, expect } from 'bun:test'
-import { renderMermaidSVG } from '../index.ts'
+import { renderMermaidASCII, renderMermaidSVG } from '../index.ts'
 
 // ============================================================================
 // Basic rendering
 // ============================================================================
 
 describe('renderMermaidSVG – basic', () => {
+  it.each(['graph LR; A --> B --> C', 'graph LR\nA --> B; B --> C'])('renders %s like separate lines', (input) => {
+    const expected = 'graph LR\nA --> B\nB --> C'
+    expect(renderMermaidSVG(input)).toBe(renderMermaidSVG(expected))
+    expect(renderMermaidASCII(input)).toBe(renderMermaidASCII(expected))
+  })
+
   it('renders a simple graph to valid SVG', () => {
     const svg = renderMermaidSVG('graph TD\n  A --> B')
     expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"')

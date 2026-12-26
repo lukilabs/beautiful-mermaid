@@ -33,15 +33,50 @@ export function parseMermaid(text: string): MermaidGraph {
   }
 
   // Flowchart: "graph TD" or "flowchart LR"
-  return parseFlowchart(lines)
+  return parseFlowchart(lines.flatMap(splitFlowchartStatements))
 }
 
 // ============================================================================
 // Flowchart parser
 // ============================================================================
 
+const LABEL_CLOSERS: Record<string, string> = { '[': ']', '(': ')', '{': '}', '>': ']', '"': '"' }
+
+/** Split flowchart statements without splitting their labels or quoted arguments. */
+function splitFlowchartStatements(line: string): string[] {
+  // A lone trailing terminator stays with the individual statement parser.
+  if (!line.slice(0, -1).includes(';')) return [line]
+
+  const statements: string[] = []
+  let start = 0
+  let closer: string | undefined
+  for (let i = 0; i <= line.length; i++) {
+    const ch = line.charAt(i)
+    if (i === line.length || (ch === ';' && !closer)) {
+      const statement = line.slice(start, i).trim()
+      if (statement.startsWith('%%')) break
+      if (statement) statements.push(statement)
+      start = i + 1
+      continue
+    }
+    if (closer) {
+      if (ch === closer) closer = undefined
+      continue
+    }
+    // Skip the entire arrow, including pipe-delimited or text-embedded labels.
+    if (ch === '-' || ch === '=' || ch === '<') {
+      const rest = line.slice(i)
+      const arrow = rest.match(ARROW_REGEX) ?? rest.match(TEXT_ARROW_REGEX)
+      if (arrow) i += arrow[0].length - 1
+    } else {
+      closer = LABEL_CLOSERS[ch]
+    }
+  }
+  return statements
+}
+
 function parseFlowchart(lines: string[]): MermaidGraph {
-  const headerMatch = lines[0]!.match(/^(?:graph|flowchart)\s+(TD|TB|LR|BT|RL)\s*$/i)
+  const headerMatch = lines[0]?.match(/^(?:graph|flowchart)\s+(TD|TB|LR|BT|RL)\s*;?$/i)
   if (!headerMatch) {
     throw new Error(`Invalid mermaid header: "${lines[0]}". Expected "graph TD", "flowchart LR", "stateDiagram-v2", etc.`)
   }
@@ -64,6 +99,9 @@ function parseFlowchart(lines: string[]): MermaidGraph {
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i]!
+
+    // Static renderers ignore interactions. A node named "click" is still valid.
+    if (/^click\s+\w[\w-]*\s+/.test(line)) continue
 
     // --- classDef: `classDef name prop:val,prop:val` ---
     const classDefMatch = line.match(/^classDef\s+(\w+)\s+(.+)$/)
