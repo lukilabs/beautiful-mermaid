@@ -50,6 +50,57 @@ describe('parseMermaid – graph header', () => {
   })
 })
 
+describe('parseMermaid – flowchart statements', () => {
+  it('accepts a header terminator and multiple statements per line', () => {
+    const g = parseMermaid('flowchart LR;\nA --> B; B --> C;')
+    expect(g.direction).toBe('LR')
+    expect(g.edges.map(e => [e.source, e.target])).toEqual([['A', 'B'], ['B', 'C']])
+  })
+
+  it('keeps label semicolons and skips comments through the end of the line', () => {
+    const g = parseMermaid('graph TD\n%% comment; X --> Y\nA[one; two] -->|yes; no| B("three; four"); B --> C')
+    expect([...g.nodes.keys()]).toEqual(['A', 'B', 'C'])
+    expect(g.nodes.get('A')!.label).toBe('one; two')
+    expect(g.edges[0]!.label).toBe('yes; no')
+    expect(g.nodes.get('B')!.label).toBe('three; four')
+  })
+
+  it('keeps text-embedded edge labels intact', () => {
+    const g = parseMermaid('graph TD\nA -- yes; no --> B; B --> C')
+    expect(g.edges[0]!.label).toBe('yes; no')
+    expect(g.edges[1]!.target).toBe('C')
+  })
+
+  it('ignores click directives including quoted URLs', () => {
+    const g = parseMermaid('graph TD\nA --> B\nclick A callback\nclick B "https://example.org/a;b"; B --> C')
+    expect([...g.nodes.keys()]).toEqual(['A', 'B', 'C'])
+  })
+
+  it('allows a node named click', () => {
+    const g = parseMermaid('graph TD\nA --> click[Next]\nclick --> B')
+    expect(g.nodes.get('click')!.label).toBe('Next')
+    expect(g.edges).toHaveLength(2)
+  })
+
+  it('keeps style rules separate from adjacent edges', () => {
+    const g = parseMermaid('graph TD\nA --> B; style B fill:red; linkStyle 0 stroke:blue;')
+    expect(g.nodeStyles.get('B')).toEqual({ fill: 'red' })
+    expect(g.linkStyles.get(0)).toEqual({ stroke: 'blue' })
+  })
+
+  it('skips empty statements and stops at a comment after a subgraph', () => {
+    const g = parseMermaid('graph TD; subgraph s [A; B];; X --> Y; end;\nY --> Z; %% ignore; P --> Q')
+    expect(g.subgraphs[0]!.label).toBe('A; B')
+    expect(g.subgraphs[0]!.nodeIds).toEqual(['X', 'Y'])
+    expect([...g.nodes.keys()]).toEqual(['X', 'Y', 'Z'])
+  })
+
+  it('leaves state transition labels alone', () => {
+    const g = parseMermaid('stateDiagram-v2\nA --> B : wait; resume')
+    expect(g.edges[0]!.label).toBe('wait; resume')
+  })
+})
+
 // ============================================================================
 // Original node shapes
 // ============================================================================
